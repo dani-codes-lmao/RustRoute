@@ -56,7 +56,7 @@ struct OsrmManeuver {
 
 pub fn calculate_route(start_lat: f64, start_lon: f64, end_lat: f64, end_lon: f64) -> Option<RouteResult> {
     let url = format!(
-        "https://project-osrm.org{},{};{},{}?overview=full&geometries=geojson&steps=true",
+        "https://router.project-osrm.org/route/v1/driving/{},{};{},{}?overview=full&geometries=geojson&steps=true",
         start_lon, start_lat, end_lon, end_lat
     );
 

@@ -1,21 +1,16 @@
 namespace nav_core {
-    NavigationSession? start_navigation(double start_lat, double start_lon, double end_lat, double end_lon);
+    NavigationEngine create_engine();
 };
 
-dictionary RoutePoint {
-    double lat;
-    double lon;
-};
-
-dictionary NavUpdate {
-    string? voice_instruction;
+dictionary EngineFrame {
     string banner_text;
-    double distance_remaining_meters;
-    boolean is_off_route;
-    boolean arrived;
+    string? voice_text;
+    string? route_geojson;
+    boolean is_navigating;
 };
 
-interface NavigationSession {
-    sequence<RoutePoint> get_geometry();
-    NavUpdate update_gps(double current_lat, double current_lon);
+interface NavigationEngine {
+    EngineFrame set_destination(double dest_lat, double dest_lon);
+    EngineFrame on_gps_tick(double lat, double lon);
+    void cancel_navigation();
 };

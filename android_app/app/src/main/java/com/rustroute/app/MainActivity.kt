@@ -76,7 +76,7 @@ class MainActivity : AppCompatActivity() {
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { mapLibreMap ->
             map = mapLibreMap
-            mapLibreMap.setStyle("https://openfreemap.org") { style ->
+            mapLibreMap.setStyle("https://tiles.openfreemap.org/styles/liberty") { style ->
                 style.addSource(GeoJsonSource("route-source"))
                 style.addLayer(
                     LineLayer("route-layer", "route-source").withProperties(

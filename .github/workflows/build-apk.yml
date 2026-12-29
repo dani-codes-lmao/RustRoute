@@ -23,45 +23,40 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Accept Android Licenses & Install NDK
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Install Rust & Android Targets
+      - name: Install Rust & ARM64 Android Target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android
 
-      - name: Cache Cargo & Gradle
-        uses: actions/cache@v6
+      # Smart Rust dependency caching (much faster than manual cache)
+      - name: Cache Rust Dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            nav_core/target/
-            ~/.gradle/caches
-          key: ${{ runner.os }}-rustroute-${{ hashFiles('**/Cargo.toml', '**/*.gradle*') }}
+          workspaces: nav_core
 
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk
+      # Installs pre-built cargo-ndk binary in ~3 seconds instead of compiling it
+      - name: Install cargo-ndk (Pre-built)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Compile Rust Core & Generate Kotlin Bridge
         working-directory: ./nav_core
         run: |
-          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android_app/app/src/main/jniLibs build --release
+          # Build only arm64-v8a (covers all modern Android phones in half the time)
+          cargo ndk -t arm64-v8a -o ../android_app/app/src/main/jniLibs build --release
+          
+          # Generate the Kotlin bridge file
           cargo run --features=uniffi/cli --bin uniffi-bindgen generate src/nav_core.udl --language kotlin --out-dir ../android_app/app/src/main/java
 
-      - name: Setup Gradle (No gradlew required)
+      - name: Setup Gradle & Cache
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
       - name: Build Debug APK
         working-directory: ./android_app
-        run: gradle assembleDebug
+        run: gradle assembleDebug --build-cache
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7

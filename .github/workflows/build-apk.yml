@@ -5,6 +5,11 @@ on:
     branches: [ "main" ]
   workflow_dispatch: # Adds a manual "Run workflow" button in GitHub Actions
 
+# Cancels any older in-progress runs on the same branch when a new one starts
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest

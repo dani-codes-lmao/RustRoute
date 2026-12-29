@@ -1,0 +1,20 @@
+namespace nav_core {
+    RouteResult? calculate_route(double start_lat, double start_lon, double end_lat, double end_lon);
+    string? check_gps_progress(double current_lat, double current_lon, RouteResult route);
+};
+
+dictionary RoutePoint {
+    double lat;
+    double lon;
+};
+
+dictionary RouteStep {
+    string instruction;
+    double target_lat;
+    double target_lon;
+};
+
+dictionary RouteResult {
+    sequence<RoutePoint> geometry;
+    sequence<RouteStep> steps;
+};

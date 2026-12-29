@@ -9,7 +9,6 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.widget.Button
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -27,11 +26,9 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.geojson.Feature
-import org.maplibre.geojson.LineString
-import org.maplibre.geojson.Point
-import uniffi.nav_core.NavigationSession
-import uniffi.nav_core.startNavigation
+import uniffi.nav_core.EngineFrame
+import uniffi.nav_core.NavigationEngine
+import uniffi.nav_core.createEngine
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -43,20 +40,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recenterBtn: Button
     private lateinit var fusedLocationClient: FusedLocationProviderClient
 
-    private var currentLat = 46.8815
-    private var currentLon = 17.4411
-    private var currentBearing = 0.0
-    private var followUser = true
+    // The entire app brain lives inside this single Rust object
+    private lateinit var rustEngine: NavigationEngine
 
-    private var navSession: NavigationSession? = null
-    private var destinationLatLng: LatLng? = null
-    private var isCalculating = false
-    private var lastSpokenText = ""
+    private var lastLat = 46.8815
+    private var lastLon = 17.4411
+    private var lastBearing = 0.0
+    private var followCamera = true
+    private var lastSpoken = ""
 
-    private val locationPermissionLauncher = registerForActivityResult(
+    private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) enableLocationAndTracking()
+        if (granted) bindGpsHardware()
         else banner.text = "Location permission denied."
     }
 
@@ -69,6 +65,13 @@ class MainActivity : AppCompatActivity() {
         recenterBtn = findViewById(R.id.recenterButton)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
 
+        try {
+            rustEngine = createEngine()
+        } catch (e: Throwable) {
+            banner.text = "Rust Init Error: ${e.message}"
+            return
+        }
+
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts.language = Locale.US
@@ -78,8 +81,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         recenterBtn.setOnClickListener {
-            followUser = true
-            snapToDrivingCamera(tilt = 50.0, zoom = 17.0)
+            followCamera = true
+            moveCamera(tilt = 50.0, zoom = 17.0)
         }
 
         mapView = findViewById(R.id.mapView)
@@ -94,7 +97,7 @@ class MainActivity : AppCompatActivity() {
 
             mapLibreMap.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
-                    followUser = false
+                    followCamera = false
                 }
             }
 
@@ -109,102 +112,80 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 mapLibreMap.cameraPosition = CameraPosition.Builder()
-                    .target(LatLng(currentLat, currentLon))
+                    .target(LatLng(lastLat, lastLon))
                     .zoom(14.0)
                     .build()
 
-                checkAndRequestLocation()
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    bindGpsHardware()
+                } else {
+                    permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                }
             }
 
+            // Pass tap coordinates straight to Rust
             mapLibreMap.addOnMapClickListener { dest ->
-                destinationLatLng = dest
-                requestRouteTo(dest, isReroute = false)
+                banner.text = "Calculating route..."
+                speak("Calculating route.")
+                thread {
+                    val frame = rustEngine.setDestination(dest.latitude, dest.longitude)
+                    runOnUiThread {
+                        renderFrame(frame)
+                        if (frame.isNavigating) {
+                            followCamera = true
+                            moveCamera(tilt = 50.0, zoom = 17.0)
+                        }
+                    }
+                }
                 true
             }
         }
     }
 
-    private fun requestRouteTo(dest: LatLng, isReroute: Boolean) {
-        if (isCalculating) return
-        isCalculating = true
-
-        if (!isReroute) {
-            speakRobotic("Calculating route.")
-            banner.text = "Calculating route..."
-        }
-
-        thread {
-            try {
-                val session = startNavigation(currentLat, currentLon, dest.latitude, dest.longitude)
-                runOnUiThread {
-                    isCalculating = false
-                    if (session != null) {
-                        navSession = session
-                        val points = session.getGeometry().map { Point.fromLngLat(it.lon, it.lat) }
-                        map?.style?.getSourceAs<GeoJsonSource>("route-source")
-                            ?.setGeoJson(Feature.fromGeometry(LineString.fromLngLats(points)))
-
-                        followUser = true
-                        snapToDrivingCamera(tilt = 50.0, zoom = 17.0)
-                        banner.text = "Route active • Follow orange line"
-                        if (!isReroute) speakRobotic("Route ready. Follow the orange line.")
-                    } else {
-                        banner.text = "Could not find a route."
-                    }
-                }
-            } catch (e: Throwable) {
-                runOnUiThread {
-                    isCalculating = false
-                    banner.text = "Rust Error: ${e.message}"
-                    Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
+    // Pure UI renderer: paints whatever Rust tells it to paint
+    private fun renderFrame(frame: EngineFrame) {
+        banner.text = frame.bannerText
+        frame.voiceText?.let { speak(it) }
+        frame.routeGeojson?.let { json ->
+            map?.style?.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(json)
         }
     }
 
-    private fun snapToDrivingCamera(tilt: Double, zoom: Double) {
+    private fun moveCamera(tilt: Double, zoom: Double) {
         val pos = CameraPosition.Builder()
-            .target(LatLng(currentLat, currentLon))
+            .target(LatLng(lastLat, lastLon))
             .zoom(zoom)
             .tilt(tilt)
-            .bearing(currentBearing)
+            .bearing(lastBearing)
             .build()
         map?.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 500)
     }
 
-    private fun speakRobotic(text: String) {
-        if (text != lastSpokenText) {
-            lastSpokenText = text
+    private fun speak(text: String) {
+        if (text != lastSpoken) {
+            lastSpoken = text
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rustroute_tts")
         }
     }
 
-    private fun checkAndRequestLocation() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            enableLocationAndTracking()
-        } else {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-    }
-
     @SuppressLint("MissingPermission")
-    private fun enableLocationAndTracking() {
+    private fun bindGpsHardware() {
         val mapLibreMap = map ?: return
         val style: Style = mapLibreMap.style ?: return
 
-        val locationComponent = mapLibreMap.locationComponent
-        locationComponent.activateLocationComponent(
-            LocationComponentActivationOptions.builder(this, style).build()
-        )
-        locationComponent.isLocationComponentEnabled = true
-        locationComponent.cameraMode = CameraMode.NONE
-        locationComponent.renderMode = RenderMode.COMPASS
+        mapLibreMap.locationComponent.apply {
+            activateLocationComponent(LocationComponentActivationOptions.builder(this@MainActivity, style).build())
+            isLocationComponentEnabled = true
+            cameraMode = CameraMode.NONE
+            renderMode = RenderMode.COMPASS
+        }
 
         fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
             if (loc != null) {
-                currentLat = loc.latitude
-                currentLon = loc.longitude
-                snapToDrivingCamera(tilt = 45.0, zoom = 16.0)
+                lastLat = loc.latitude
+                lastLon = loc.longitude
+                moveCamera(tilt = 45.0, zoom = 16.0)
+                thread { rustEngine.onGpsTick(lastLat, lastLon) }
             }
         }
 
@@ -212,24 +193,16 @@ class MainActivity : AppCompatActivity() {
         fusedLocationClient.requestLocationUpdates(req, object : LocationCallback() {
             override fun onLocationResult(res: LocationResult) {
                 val loc = res.lastLocation ?: return
-                currentLat = loc.latitude
-                currentLon = loc.longitude
-                if (loc.hasBearing()) currentBearing = loc.bearing.toDouble()
+                lastLat = loc.latitude
+                lastLon = loc.longitude
+                if (loc.hasBearing()) lastBearing = loc.bearing.toDouble()
 
-                if (followUser) {
-                    snapToDrivingCamera(tilt = 50.0, zoom = 17.0)
-                }
+                if (followCamera) moveCamera(tilt = 50.0, zoom = 17.0)
 
-                val session = navSession ?: return
-                val update = session.updateGps(currentLat, currentLon)
-                banner.text = update.bannerText
-
-                update.voiceInstruction?.let { speakRobotic(it) }
-
-                if (update.isOffRoute) {
-                    destinationLatLng?.let { requestRouteTo(it, isReroute = true) }
-                } else if (update.arrived) {
-                    navSession = null
+                // Feed raw GPS tick straight into Rust on a background thread
+                thread {
+                    val frame = rustEngine.onGpsTick(lastLat, lastLon)
+                    runOnUiThread { renderFrame(frame) }
                 }
             }
         }, Looper.getMainLooper())

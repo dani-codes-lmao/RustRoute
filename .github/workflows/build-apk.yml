@@ -3,9 +3,8 @@ name: Build RustRoute APK
 on:
   push:
     branches: [ "main" ]
-  workflow_dispatch: # Adds a manual "Run workflow" button in GitHub Actions
+  workflow_dispatch:
 
-# Cancels any older in-progress runs on the same branch when a new one starts
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -16,19 +15,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK and CMake
-        run: sdkmanager --install "ndk;26.3.11579264" "cmake;3.22.1"
+      - name: Accept Android Licenses & Install NDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install Rust & Android Targets
         uses: dtolnay/rust-toolchain@stable
@@ -36,7 +34,7 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Cache Cargo & Gradle
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/bin/
@@ -53,10 +51,7 @@ jobs:
       - name: Compile Rust Core & Generate Kotlin Bridge
         working-directory: ./nav_core
         run: |
-          # Build .so native libraries for 64-bit and 32-bit Android
           cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android_app/app/src/main/jniLibs build --release
-          
-          # Generate the Kotlin bridge file from nav_core.udl
           cargo run --features=uniffi/cli --bin uniffi-bindgen generate src/nav_core.udl --language kotlin --out-dir ../android_app/app/src/main/java
 
       - name: Setup Gradle (No gradlew required)
@@ -69,7 +64,7 @@ jobs:
         run: gradle assembleDebug
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RustRoute-debug-apk
           path: android_app/app/build/outputs/apk/debug/app-debug.apk

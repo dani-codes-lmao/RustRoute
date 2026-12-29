@@ -8,12 +8,14 @@ import android.os.Bundle
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.*
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
@@ -31,15 +33,26 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
     private lateinit var mapView: MapView
-    private lateinit var map: MapLibreMap
+    private var map: MapLibreMap? = null
     private lateinit var tts: TextToSpeech
     private lateinit var banner: TextView
     private lateinit var fusedLocationClient: FusedLocationProviderClient
 
-    private var currentLat = 46.8815 // Default fallback (Tapolca)
+    private var currentLat = 46.8815 // Default: Tapolca
     private var currentLon = 17.4411
     private var activeRoute: RouteResult? = null
     private var lastSpokenText = ""
+
+    // MUST be registered at class level before onStart/onResume!
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startGpsTracking()
+        } else {
+            banner.text = "Location permission denied. Using default location."
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,8 +66,8 @@ class MainActivity : AppCompatActivity() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts.language = Locale.US
-                tts.setPitch(0.8f)      // Deeper robotic tone
-                tts.setSpeechRate(1.15f) // Fast, snappy instructions
+                tts.setPitch(0.8f)
+                tts.setSpeechRate(1.15f)
             }
         }
 
@@ -63,39 +76,45 @@ class MainActivity : AppCompatActivity() {
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { mapLibreMap ->
             map = mapLibreMap
-            map.setStyle("https://openfreemap.org") { style ->
-                // Add empty source & blue line layer for our route
+            mapLibreMap.setStyle("https://openfreemap.org") { style ->
                 style.addSource(GeoJsonSource("route-source"))
                 style.addLayer(
                     LineLayer("route-layer", "route-source").withProperties(
-                        lineColor(Color.parseColor("#FF5722")), // Rust-orange route line!
+                        lineColor(Color.parseColor("#FF5722")),
                         lineWidth(6f)
                     )
                 )
 
-                map.cameraPosition = CameraPosition.Builder()
+                mapLibreMap.cameraPosition = CameraPosition.Builder()
                     .target(LatLng(currentLat, currentLon))
                     .zoom(15.0)
                     .build()
 
-                requestLocationPermission()
+                checkAndRequestLocation()
             }
 
-            // Tap anywhere on the map to route from current GPS to tapped spot
-            map.addOnMapClickListener { dest ->
+            // Tap anywhere on map to route
+            mapLibreMap.addOnMapClickListener { dest ->
                 speakRobotic("Calculating route.")
                 banner.text = "Calculating route..."
-                
+
                 thread {
-                    val route = calculateRoute(currentLat, currentLon, dest.latitude, dest.longitude)
-                    runOnUiThread {
-                        if (route != null) {
-                            activeRoute = route
-                            drawRouteLine(route)
-                            banner.text = "Route ready! Start moving."
-                            speakRobotic("Route ready. Follow the orange line.")
-                        } else {
-                            banner.text = "Could not find a route."
+                    try {
+                        val route = calculateRoute(currentLat, currentLon, dest.latitude, dest.longitude)
+                        runOnUiThread {
+                            if (route != null) {
+                                activeRoute = route
+                                drawRouteLine(route)
+                                banner.text = "Route ready! Start moving."
+                                speakRobotic("Route ready. Follow the orange line.")
+                            } else {
+                                banner.text = "Could not find a route."
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        runOnUiThread {
+                            banner.text = "Rust Error: ${e.message}"
+                            Toast.makeText(this, "Error: ${e.message}", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -107,7 +126,7 @@ class MainActivity : AppCompatActivity() {
     private fun drawRouteLine(route: RouteResult) {
         val points = route.geometry.map { Point.fromLngLat(it.lon, it.lat) }
         val lineString = LineString.fromLngLats(points)
-        map.style?.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(Feature.fromGeometry(lineString))
+        map?.style?.getSourceAs<GeoJsonSource>("route-source")?.setGeoJson(Feature.fromGeometry(lineString))
     }
 
     private fun speakRobotic(text: String) {
@@ -117,14 +136,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestLocationPermission() {
-        val launcher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startGpsTracking()
-        }
+    private fun checkAndRequestLocation() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             startGpsTracking()
         } else {
-            launcher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
         }
     }
 
@@ -137,16 +153,16 @@ class MainActivity : AppCompatActivity() {
                 currentLat = loc.latitude
                 currentLon = loc.longitude
 
-                // Follow user on map
-                map.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLng(LatLng(currentLat, currentLon)))
+                map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(currentLat, currentLon)))
 
-                // Ask Rust if we are near a turn!
                 val route = activeRoute ?: return
-                val instruction = checkGpsProgress(currentLat, currentLon, route)
-                if (instruction != null) {
-                    banner.text = instruction
-                    speakRobotic(instruction)
-                }
+                try {
+                    val instruction = checkGpsProgress(currentLat, currentLon, route)
+                    if (instruction != null) {
+                        banner.text = instruction
+                        speakRobotic(instruction)
+                    }
+                } catch (_: Throwable) {}
             }
         }, Looper.getMainLooper())
     }

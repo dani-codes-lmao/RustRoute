@@ -1,6 +1,5 @@
 namespace nav_core {
-    RouteResult? calculate_route(double start_lat, double start_lon, double end_lat, double end_lon);
-    string? check_gps_progress(double current_lat, double current_lon, RouteResult route);
+    NavigationSession? start_navigation(double start_lat, double start_lon, double end_lat, double end_lon);
 };
 
 dictionary RoutePoint {
@@ -8,13 +7,15 @@ dictionary RoutePoint {
     double lon;
 };
 
-dictionary RouteStep {
-    string instruction;
-    double target_lat;
-    double target_lon;
+dictionary NavUpdate {
+    string? voice_instruction;
+    string banner_text;
+    double distance_remaining_meters;
+    boolean is_off_route;
+    boolean arrived;
 };
 
-dictionary RouteResult {
-    sequence<RoutePoint> geometry;
-    sequence<RouteStep> steps;
+interface NavigationSession {
+    sequence<RoutePoint> get_geometry();
+    NavUpdate update_gps(double current_lat, double current_lon);
 };

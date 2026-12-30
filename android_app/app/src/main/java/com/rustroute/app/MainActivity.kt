@@ -40,7 +40,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recenterBtn: Button
     private lateinit var fusedLocationClient: FusedLocationProviderClient
 
-    // The entire app brain lives inside this single Rust object
     private lateinit var rustEngine: NavigationEngine
 
     private var lastLat = 46.8815
@@ -123,7 +122,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Pass tap coordinates straight to Rust
             mapLibreMap.addOnMapClickListener { dest ->
                 banner.text = "Calculating route..."
                 speak("Calculating route.")
@@ -142,7 +140,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Pure UI renderer: paints whatever Rust tells it to paint
     private fun renderFrame(frame: EngineFrame) {
         banner.text = frame.bannerText
         frame.voiceText?.let { speak(it) }
@@ -199,7 +196,6 @@ class MainActivity : AppCompatActivity() {
 
                 if (followCamera) moveCamera(tilt = 50.0, zoom = 17.0)
 
-                // Feed raw GPS tick straight into Rust on a background thread
                 thread {
                     val frame = rustEngine.onGpsTick(lastLat, lastLon)
                     runOnUiThread { renderFrame(frame) }

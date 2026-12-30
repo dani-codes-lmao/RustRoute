@@ -24,7 +24,7 @@ impl NavigationEngine {
     pub fn new() -> Self {
         Self {
             state: Mutex::new(EngineState {
-                last_lat: 46.8815, // Default: Tapolca
+                last_lat: 46.8815,
                 last_lon: 17.4411,
                 trip: None,
             }),

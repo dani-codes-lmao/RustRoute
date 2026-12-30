@@ -7,4 +7,11 @@ mod voice_speaker;
 
 pub use engine::{create_engine, NavigationEngine};
 
+pub trait PlatformBridge: Send + Sync {
+    fn speak(&self, text: String);
+    fn set_banner(&self, text: String);
+    fn draw_route(&self, geojson: String);
+    fn move_camera(&self, lat: f64, lon: f64, bearing: f64, tilt: f64, zoom: f64);
+}
+
 uniffi::include_scaffolding!("nav_core");

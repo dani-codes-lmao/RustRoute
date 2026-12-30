@@ -61,7 +61,6 @@ pub fn compute_trip(
 ) -> Result<(ActiveTrip, String), String> {
     let host = "router.project-osrm.org";
     let path = "/route/v1/driving/";
-    // radiuses=35;50 prevents snapping onto back alleys/courtyards far from the road
     let url = format!(
         "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true&radiuses=35;50",
         host, path, start_lon, start_lat, end_lon, end_lat

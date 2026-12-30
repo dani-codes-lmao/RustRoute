@@ -29,7 +29,6 @@ impl ActiveTrip {
     pub fn evaluate_gps(&mut self, lat: f64, lon: f64) -> TickOutcome {
         let user_pt = Point::new(lon, lat);
 
-        // 1. Check distance from planned road geometry
         let dist_from_path = match self.route_line.closest_point(&user_pt) {
             Closest::Intersection(p) | Closest::SinglePoint(p) => user_pt.haversine_distance(&p),
             Closest::Indeterminate => 0.0,
@@ -48,12 +47,10 @@ impl ActiveTrip {
             self.off_route_ticks = 0;
         }
 
-        // 2. Check arrival
         if self.current_step >= self.steps.len() {
             return TickOutcome::Arrived;
         }
 
-        // 3. Sequential turn check
         let idx = self.current_step;
         let dist_m = user_pt.haversine_distance(&self.steps[idx].target);
         let inst = self.steps[idx].instruction.clone();

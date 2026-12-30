@@ -1,10 +1,10 @@
-use geo::{Closest, ClosestPoint, HaversineDistance, LineString, Point};
+use geo::{HaversineDistance, LineString, Point};
+use crate::algorithm::{format_stepped_distance, should_speak_milestone, snap_to_route_progress};
 
 pub struct TurnStep {
     pub instruction: String,
     pub target: Point<f64>,
-    pub warned_200m: bool,
-    pub warned_50m: bool,
+    pub last_announced_bucket: u32,
 }
 
 pub struct ActiveTrip {
@@ -26,13 +26,18 @@ pub enum TickOutcome {
 }
 
 impl ActiveTrip {
+    pub fn initial_banner(&self, start_lat: f64, start_lon: f64) -> String {
+        let Some(first) = self.steps.first() else {
+            return "Follow the orange line".to_string();
+        };
+        let dist = Point::new(start_lon, start_lat).haversine_distance(&first.target);
+        let (label, _) = format_stepped_distance(dist);
+        format!("{} • {}", label, first.instruction)
+    }
+
     pub fn evaluate_gps(&mut self, lat: f64, lon: f64) -> TickOutcome {
         let user_pt = Point::new(lon, lat);
-
-        let dist_from_path = match self.route_line.closest_point(&user_pt) {
-            Closest::Intersection(p) | Closest::SinglePoint(p) => user_pt.haversine_distance(&p),
-            Closest::Indeterminate => 0.0,
-        };
+        let (snapped_pt, dist_from_path) = snap_to_route_progress(user_pt, &self.route_line);
 
         if dist_from_path > 45.0 {
             self.off_route_ticks += 1;
@@ -52,39 +57,33 @@ impl ActiveTrip {
         }
 
         let idx = self.current_step;
-        let dist_m = user_pt.haversine_distance(&self.steps[idx].target);
+        let dist_m = snapped_pt.haversine_distance(&self.steps[idx].target);
         let inst = self.steps[idx].instruction.clone();
 
-        if dist_m < 22.0 {
+        if dist_m < 15.0 {
             self.current_step += 1;
             if self.current_step >= self.steps.len() {
                 return TickOutcome::Arrived;
             }
             let next_inst = self.steps[self.current_step].instruction.clone();
-            let next_dist = user_pt.haversine_distance(&self.steps[self.current_step].target);
+            let next_dist = snapped_pt.haversine_distance(&self.steps[self.current_step].target);
+            let (next_label, _) = format_stepped_distance(next_dist);
             return TickOutcome::Continue {
-                banner_text: format!("{}m -> {}", next_dist.round(), next_inst),
-                voice_text: Some(format!(
-                    "Now, {}. Then in {} meters, {}",
-                    inst,
-                    next_dist.round(),
-                    next_inst
-                )),
+                banner_text: format!("{} • {}", next_label, next_inst),
+                voice_text: Some(format!("Now, {}. Then in {}, {}", inst, next_label, next_inst)),
             };
         }
 
+        let (label, bucket) = format_stepped_distance(dist_m);
         let mut voice = None;
-        if dist_m <= 55.0 && !self.steps[idx].warned_50m {
-            self.steps[idx].warned_50m = true;
-            self.steps[idx].warned_200m = true;
-            voice = Some(format!("In {} meters, {}", dist_m.round(), inst));
-        } else if dist_m <= 200.0 && !self.steps[idx].warned_200m {
-            self.steps[idx].warned_200m = true;
-            voice = Some(format!("In 200 meters, {}", inst));
+
+        if bucket < self.steps[idx].last_announced_bucket && should_speak_milestone(bucket) {
+            self.steps[idx].last_announced_bucket = bucket;
+            voice = Some(format!("In {}, {}", label, inst));
         }
 
         TickOutcome::Continue {
-            banner_text: format!("{}m • {}", dist_m.round(), inst),
+            banner_text: format!("{} • {}", label, inst),
             voice_text: voice,
         }
     }

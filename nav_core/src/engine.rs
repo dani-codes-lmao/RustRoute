@@ -71,18 +71,24 @@ impl NavigationEngine {
         };
 
         match compute_trip(start_lat, start_lon, dest_lat, dest_lon) {
-            Some((trip, geojson)) => {
+            Ok((trip, geojson)) => {
+                let first_inst = trip
+                    .steps
+                    .first()
+                    .map(|st| st.instruction.clone())
+                    .unwrap_or_else(|| "Follow the orange line".to_string());
+
                 self.state.lock().unwrap().trip = Some(trip);
                 EngineFrame {
-                    banner_text: "Route active • Follow orange line".to_string(),
-                    voice_text: Some("Route ready. Follow the orange line.".to_string()),
+                    banner_text: format!("Go: {}", first_inst),
+                    voice_text: Some(format!("Route ready. {}", first_inst)),
                     route_geojson: Some(geojson),
                     is_navigating: true,
                 }
             }
-            None => EngineFrame {
-                banner_text: "Could not find a route.".to_string(),
-                voice_text: Some("Unable to calculate route.".to_string()),
+            Err(err_msg) => EngineFrame {
+                banner_text: format!("Route failed: {}", err_msg),
+                voice_text: Some("Route calculation failed.".to_string()),
                 route_geojson: None,
                 is_navigating: false,
             },

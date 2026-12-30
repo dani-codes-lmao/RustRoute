@@ -38,8 +38,12 @@ impl NavigationEngine {
 
     pub fn on_recenter_clicked(&self) {
         self.map.set_follow(true);
-        let g = self.gps.lock().unwrap();
-        self.map.snap_driving_3d(&*self.bridge, g.lat, g.lon, g.bearing);
+        let (lat, lon, bearing) = {
+            let mut g = self.gps.lock().unwrap();
+            g.snap_to_real_gps();
+            (g.lat, g.lon, g.bearing)
+        };
+        self.map.snap_driving_3d(&*self.bridge, lat, lon, bearing);
     }
 
     pub fn on_map_tapped(&self, dest_lat: f64, dest_lon: f64) {
@@ -77,13 +81,15 @@ impl NavigationEngine {
     }
 
     pub fn on_gps_hardware_tick(&self, lat: f64, lon: f64, bearing: f64, has_bearing: bool) {
-        let (moved, active_bearing) = {
+        let (moved, active_lat, active_lon, active_bearing, tracking_real) = {
             let mut g = self.gps.lock().unwrap();
             let m = g.update(lat, lon, bearing, has_bearing);
-            (m, g.bearing)
+            (m, g.lat, g.lon, g.bearing, g.use_real_gps)
         };
 
-        self.map.follow_tick(&*self.bridge, lat, lon, active_bearing);
+        if tracking_real {
+            self.map.follow_tick(&*self.bridge, active_lat, active_lon, active_bearing);
+        }
 
         if !moved {
             return;
@@ -91,7 +97,7 @@ impl NavigationEngine {
 
         let outcome = {
             let mut t = self.trip.lock().unwrap();
-            t.as_mut().map(|active| active.evaluate_gps(lat, lon))
+            t.as_mut().map(|active| active.evaluate_gps(active_lat, active_lon))
         };
 
         let Some(outcome) = outcome else {
@@ -100,8 +106,8 @@ impl NavigationEngine {
 
         match outcome {
             TickOutcome::NeedsReroute { dest_lat, dest_lon } => {
-                if let Ok((new_trip, new_geojson)) = compute_trip(lat, lon, dest_lat, dest_lon) {
-                    let banner = new_trip.initial_banner(lat, lon);
+                if let Ok((new_trip, new_geojson)) = compute_trip(active_lat, active_lon, dest_lat, dest_lon) {
+                    let banner = new_trip.initial_banner(active_lat, active_lon);
                     *self.trip.lock().unwrap() = Some(new_trip);
                     self.map.draw_route(&*self.bridge, new_geojson);
                     self.map.set_banner(&*self.bridge, banner);

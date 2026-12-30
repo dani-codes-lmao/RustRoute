@@ -1,16 +1,18 @@
 namespace nav_core {
-    NavigationEngine create_engine();
+    NavigationEngine create_engine(PlatformBridge bridge);
 };
 
-dictionary EngineFrame {
-    string banner_text;
-    string? voice_text;
-    string? route_geojson;
-    boolean is_navigating;
+callback interface PlatformBridge {
+    void speak(string text);
+    void set_banner(string text);
+    void draw_route(string geojson);
+    void move_camera(double lat, double lon, double bearing, double tilt, double zoom);
 };
 
 interface NavigationEngine {
-    EngineFrame set_destination(double dest_lat, double dest_lon);
-    EngineFrame on_gps_tick(double lat, double lon);
-    void cancel_navigation();
+    void on_map_ready();
+    void on_recenter_clicked();
+    void on_map_tapped(double lat, double lon);
+    void on_camera_dragged();
+    void on_gps_hardware_tick(double lat, double lon, double bearing, boolean has_bearing);
 };

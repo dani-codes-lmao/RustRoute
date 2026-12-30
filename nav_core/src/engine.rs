@@ -8,7 +8,8 @@ fn http_client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         Client::builder()
-            .timeout(Duration::from_secs(8))
+            .user_agent("RustRouteAndroid/1.0")
+            .timeout(Duration::from_secs(10))
             .pool_max_idle_per_host(2)
             .build()
             .expect("HTTP client init failed")

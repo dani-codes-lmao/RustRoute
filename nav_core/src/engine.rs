@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use crate::algorithm::project_forward;
 use crate::gps_tracker::GpsTracker;
 use crate::map_controller::MapController;
 use crate::router::compute_trip;
@@ -46,25 +47,27 @@ impl NavigationEngine {
         self.map.set_banner(&*self.bridge, "Calculating route...".to_string());
         self.speaker.speak(&*self.bridge, "Calculating route.");
 
-        let (start_lat, start_lon, bearing) = {
+        let (raw_lat, raw_lon, bearing, has_fix) = {
             let g = self.gps.lock().unwrap();
-            (g.lat, g.lon, g.bearing)
+            (g.lat, g.lon, g.bearing, g.has_fix)
+        };
+
+        let (start_lat, start_lon) = if has_fix && bearing > 0.0 {
+            project_forward(raw_lat, raw_lon, bearing, 12.0)
+        } else {
+            (raw_lat, raw_lon)
         };
 
         match compute_trip(start_lat, start_lon, dest_lat, dest_lon) {
             Ok((new_trip, geojson)) => {
-                let first_inst = new_trip
-                    .steps
-                    .first()
-                    .map(|st| st.instruction.clone())
-                    .unwrap_or_else(|| "Follow the orange line".to_string());
+                let initial_text = new_trip.initial_banner(raw_lat, raw_lon);
 
                 *self.trip.lock().unwrap() = Some(new_trip);
                 self.map.set_follow(true);
                 self.map.draw_route(&*self.bridge, geojson);
-                self.map.set_banner(&*self.bridge, format!("Go: {}", first_inst));
-                self.map.snap_driving_3d(&*self.bridge, start_lat, start_lon, bearing);
-                self.speaker.speak(&*self.bridge, &format!("Route ready. {}", first_inst));
+                self.map.set_banner(&*self.bridge, initial_text.clone());
+                self.map.snap_driving_3d(&*self.bridge, raw_lat, raw_lon, bearing);
+                self.speaker.speak(&*self.bridge, &format!("Route ready. In {}", initial_text.replace(" • ", ", ")));
             }
             Err(err_msg) => {
                 self.map.set_banner(&*self.bridge, format!("Route failed: {}", err_msg));
@@ -98,9 +101,10 @@ impl NavigationEngine {
         match outcome {
             TickOutcome::NeedsReroute { dest_lat, dest_lon } => {
                 if let Ok((new_trip, new_geojson)) = compute_trip(lat, lon, dest_lat, dest_lon) {
+                    let banner = new_trip.initial_banner(lat, lon);
                     *self.trip.lock().unwrap() = Some(new_trip);
                     self.map.draw_route(&*self.bridge, new_geojson);
-                    self.map.set_banner(&*self.bridge, "Rerouted • Follow orange line".to_string());
+                    self.map.set_banner(&*self.bridge, banner);
                     self.speaker.speak(&*self.bridge, "Off route. Rerouting.");
                 } else {
                     self.map.set_banner(&*self.bridge, "Off route • Searching...".to_string());
@@ -109,7 +113,7 @@ impl NavigationEngine {
             TickOutcome::Arrived => {
                 *self.trip.lock().unwrap() = None;
                 self.map.clear_route(&*self.bridge);
-                self.map.set_banner(&*self.bridge, "Arrived at destination!".to_string());
+                self.map.set_banner(&*self.bridge, "0m • Arrived at destination!".to_string());
                 self.speaker.speak(&*self.bridge, "You have arrived at your destination.");
             }
             TickOutcome::Continue { banner_text, voice_text } => {

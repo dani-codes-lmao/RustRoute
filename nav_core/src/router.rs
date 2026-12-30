@@ -118,8 +118,7 @@ pub fn compute_trip(
             steps.push(TurnStep {
                 instruction: text,
                 target: Point::new(step.maneuver.location[0], step.maneuver.location[1]),
-                warned_200m: false,
-                warned_50m: false,
+                last_announced_bucket: u32::MAX,
             });
         }
     }

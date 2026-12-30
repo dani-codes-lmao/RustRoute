@@ -1,3 +1,4 @@
+mod algorithm;
 mod engine;
 mod gps_tracker;
 mod map_controller;

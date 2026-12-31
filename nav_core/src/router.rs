@@ -58,6 +58,7 @@ pub fn compute_trip(
     start_lon: f64,
     end_lat: f64,
     end_lon: f64,
+    lang_code: &str,
 ) -> Result<(ActiveTrip, String), String> {
     let host = "router.project-osrm.org";
     let path = "/route/v1/driving/";

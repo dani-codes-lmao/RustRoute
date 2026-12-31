@@ -20,6 +20,52 @@
         android:textSize="18sp"
         android:textStyle="bold" />
 
+    <!-- Floating Settings Panel (Hidden by default) -->
+    <LinearLayout
+        android:id="@+id/settingsPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp"
+        android:layout_marginBottom="92dp"
+        android:background="#EE1A1A1A"
+        android:elevation="8dp"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="Street Name Pronunciation Language"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/languageSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:backgroundTint="#FF5722"
+            android:popupBackground="#222222" />
+    </LinearLayout>
+
+    <!-- Settings Button (Bottom-Left) -->
+    <Button
+        android:id="@+id/settingsButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="24dp"
+        android:backgroundTint="#222222"
+        android:padding="14dp"
+        android:text="⚙ Settings"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold" />
+
+    <!-- Recenter Button (Bottom-Right) -->
     <Button
         android:id="@+id/recenterButton"
         android:layout_width="wrap_content"

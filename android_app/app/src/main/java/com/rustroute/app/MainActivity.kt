@@ -30,6 +30,12 @@ import uniffi.nav_core.PlatformBridge
 import uniffi.nav_core.createEngine
 import java.util.Locale
 import kotlin.concurrent.thread
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.Spinner
 
 class MainActivity : AppCompatActivity(), PlatformBridge {
     private lateinit var mapView: MapView

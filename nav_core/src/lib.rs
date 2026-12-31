@@ -5,8 +5,11 @@ mod map_controller;
 mod router;
 mod tracker;
 mod voice_speaker;
+pub mod laungagechange;
+pub mod settings;
 
 pub use engine::{create_engine, NavigationEngine};
+pub use laungagechange::LanguageOption;
 
 pub trait PlatformBridge: Send + Sync {
     fn speak(&self, text: String);

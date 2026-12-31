@@ -108,16 +108,23 @@ pub fn compute_trip(
                 continue;
             }
             let mod_str = step.maneuver.modifier.clone().unwrap_or_default();
-            let street = if step.name.is_empty() {
-                "the road"
+            let (banner_street, voice_street) = if step.name.is_empty() {
+                ("the road".to_string(), "the road".to_string())
             } else {
-                &step.name
+                (
+                    step.name.clone(),
+                    crate::laungagechange::format_street_with_language(&step.name, lang_code),
+                )
             };
-            let text = format!("{} {} onto {}", step.maneuver.maneuver_type, mod_str, street)
+
+            let banner_instruction = format!("{} {} onto {}", step.maneuver.maneuver_type, mod_str, banner_street)
+                .replace("  ", " ");
+            let voice_instruction = format!("{} {} onto {}", step.maneuver.maneuver_type, mod_str, voice_street)
                 .replace("  ", " ");
 
             steps.push(TurnStep {
-                instruction: text,
+                banner_instruction,
+                voice_instruction,
                 target: Point::new(step.maneuver.location[0], step.maneuver.location[1]),
                 last_announced_bucket: u32::MAX,
             });

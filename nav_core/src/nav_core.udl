@@ -2,6 +2,11 @@ namespace nav_core {
     NavigationEngine create_engine(PlatformBridge bridge);
 };
 
+dictionary LanguageOption {
+    string code;
+    string label;
+};
+
 callback interface PlatformBridge {
     void speak(string text);
     void set_banner(string text);
@@ -15,4 +20,8 @@ interface NavigationEngine {
     void on_map_tapped(double lat, double lon);
     void on_camera_dragged();
     void on_gps_hardware_tick(double lat, double lon, double bearing, boolean has_bearing);
+    boolean on_settings_clicked();
+    sequence<LanguageOption> get_available_languages();
+    void on_language_selected(string code);
+    string get_selected_language();
 };

@@ -74,11 +74,11 @@ pub fn compute_trip(
 
     let body = match travel_mode {
         "bike" => format!(
-            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"bicycle","format":"osrm","shape_format":"geojson"}}"#,
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"bicycle","format":"osrm"}}"#,
             start_lat, start_lon, end_lat, end_lon
         ),
         "foot" => format!(
-            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"pedestrian","format":"osrm","shape_format":"geojson"}}"#,
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"pedestrian","format":"osrm"}}"#,
             start_lat, start_lon, end_lat, end_lon
         ),
         _ => {
@@ -97,7 +97,7 @@ pub fn compute_trip(
             };
 
             format!(
-                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":{},"use_tolls":{}}}}}{},"format":"osrm","shape_format":"geojson"}}"#,
+                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":{},"use_tolls":{}}}}}{},"format":"osrm"}}"#,
                 start_lat, start_lon, end_lat, end_lon, use_highways, use_tolls, exclude_bp
             )
         }

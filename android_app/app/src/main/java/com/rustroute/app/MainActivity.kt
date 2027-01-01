@@ -60,6 +60,10 @@ class MainActivity : AppCompatActivity(), PlatformBridge {
             rust.onRecenterClicked()
         }
 
+        findViewById<Button>(R.id.cancelRouteButton).setOnClickListener {
+            rust.onCancelRoute()
+        }
+
         mapView.getMapAsync { m ->
             map = m
             m.addOnCameraMoveStartedListener { reason ->

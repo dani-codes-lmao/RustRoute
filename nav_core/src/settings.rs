@@ -4,6 +4,7 @@ use crate::laungagechange::{available_languages, LanguageOption};
 pub struct SettingsState {
     is_open: Mutex<bool>,
     selected_lang: Mutex<String>,
+    travel_mode: Mutex<String>,
 }
 
 impl SettingsState {
@@ -11,6 +12,7 @@ impl SettingsState {
         Self {
             is_open: Mutex::new(false),
             selected_lang: Mutex::new("auto".to_string()),
+            travel_mode: Mutex::new("driving".to_string()),
         }
     }
 
@@ -18,14 +20,6 @@ impl SettingsState {
         let mut open = self.is_open.lock().unwrap();
         *open = !*open;
         *open
-    }
-
-    pub fn set_open(&self, open_val: bool) {
-        *self.is_open.lock().unwrap() = open_val;
-    }
-
-    pub fn is_open(&self) -> bool {
-        *self.is_open.lock().unwrap()
     }
 
     pub fn set_language(&self, code: String) {
@@ -41,5 +35,15 @@ impl SettingsState {
 
     pub fn get_languages(&self) -> Vec<LanguageOption> {
         available_languages()
+    }
+
+    pub fn set_travel_mode(&self, mode: String) {
+        if matches!(mode.as_str(), "driving" | "bike" | "foot") {
+            *self.travel_mode.lock().unwrap() = mode;
+        }
+    }
+
+    pub fn get_travel_mode(&self) -> String {
+        self.travel_mode.lock().unwrap().clone()
     }
 }

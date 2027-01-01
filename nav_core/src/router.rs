@@ -60,11 +60,17 @@ pub fn compute_trip(
     end_lat: f64,
     end_lon: f64,
     lang_code: &str,
+    travel_mode: &str,
 ) -> Result<(ActiveTrip, String), String> {
     let host = "router.project-osrm.org";
-    let path = "/route/v1/driving/";
+    let profile = match travel_mode {
+        "bike" => "bike",
+        "foot" => "foot",
+        _ => "driving",
+    };
+    let path = format!("/route/v1/{}/", profile);
     let url = format!(
-        "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true&radiuses=35;50",
+        "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true&radiuses=50;120",
         host, path, start_lon, start_lat, end_lon, end_lat
     );
 

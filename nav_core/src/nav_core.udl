@@ -26,4 +26,6 @@ interface NavigationEngine {
     string get_selected_language();
     void on_travel_mode_selected(string mode);
     string get_travel_mode();
+    void on_avoid_tolls_changed(boolean avoid);
+    boolean get_avoid_tolls();
 };

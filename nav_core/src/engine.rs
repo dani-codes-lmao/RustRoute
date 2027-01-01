@@ -2,8 +2,10 @@ use std::sync::{Arc, Mutex};
 
 use crate::algorithm::project_forward;
 use crate::gps_tracker::GpsTracker;
+use crate::laungagechange::LanguageOption;
 use crate::map_controller::MapController;
 use crate::router::compute_trip;
+use crate::settings::SettingsState;
 use crate::tracker::{ActiveTrip, TickOutcome};
 use crate::voice_speaker::VoiceSpeaker;
 use crate::PlatformBridge;
@@ -14,6 +16,7 @@ pub struct NavigationEngine {
     speaker: VoiceSpeaker,
     map: MapController,
     trip: Mutex<Option<ActiveTrip>>,
+    settings: SettingsState,
 }
 
 impl NavigationEngine {
@@ -24,6 +27,7 @@ impl NavigationEngine {
             speaker: VoiceSpeaker::new(),
             map: MapController::new(),
             trip: Mutex::new(None),
+            settings: SettingsState::new(),
         }
     }
 
@@ -46,6 +50,23 @@ impl NavigationEngine {
         self.map.snap_driving_3d(&*self.bridge, lat, lon, bearing);
     }
 
+    pub fn on_settings_clicked(&self) -> bool {
+        self.settings.toggle_open()
+    }
+
+    pub fn get_available_languages(&self) -> Vec<LanguageOption> {
+        self.settings.get_languages()
+    }
+
+    pub fn on_language_selected(&self, code: String) {
+        self.settings.set_language(code);
+        self.speaker.reset();
+    }
+
+    pub fn get_selected_language(&self) -> String {
+        self.settings.get_language()
+    }
+
     pub fn on_map_tapped(&self, dest_lat: f64, dest_lon: f64) {
         self.speaker.reset();
         self.map.set_banner(&*self.bridge, "Calculating route...".to_string());
@@ -62,16 +83,18 @@ impl NavigationEngine {
             (raw_lat, raw_lon)
         };
 
-        match compute_trip(start_lat, start_lon, dest_lat, dest_lon) {
+        let lang_code = self.settings.get_language();
+
+        match compute_trip(start_lat, start_lon, dest_lat, dest_lon, &lang_code) {
             Ok((new_trip, geojson)) => {
-                let initial_text = new_trip.initial_banner(raw_lat, raw_lon);
+                let (initial_banner, initial_voice) = new_trip.initial_step_texts(raw_lat, raw_lon);
 
                 *self.trip.lock().unwrap() = Some(new_trip);
                 self.map.set_follow(true);
                 self.map.draw_route(&*self.bridge, geojson);
-                self.map.set_banner(&*self.bridge, initial_text.clone());
+                self.map.set_banner(&*self.bridge, initial_banner);
                 self.map.snap_driving_3d(&*self.bridge, raw_lat, raw_lon, bearing);
-                self.speaker.speak(&*self.bridge, &format!("Route ready. In {}", initial_text.replace(" • ", ", ")));
+                self.speaker.speak(&*self.bridge, &initial_voice);
             }
             Err(err_msg) => {
                 self.map.set_banner(&*self.bridge, format!("Route failed: {}", err_msg));
@@ -106,8 +129,9 @@ impl NavigationEngine {
 
         match outcome {
             TickOutcome::NeedsReroute { dest_lat, dest_lon } => {
-                if let Ok((new_trip, new_geojson)) = compute_trip(active_lat, active_lon, dest_lat, dest_lon) {
-                    let banner = new_trip.initial_banner(active_lat, active_lon);
+                let lang_code = self.settings.get_language();
+                if let Ok((new_trip, new_geojson)) = compute_trip(active_lat, active_lon, dest_lat, dest_lon, &lang_code) {
+                    let (banner, _) = new_trip.initial_step_texts(active_lat, active_lon);
                     *self.trip.lock().unwrap() = Some(new_trip);
                     self.map.draw_route(&*self.bridge, new_geojson);
                     self.map.set_banner(&*self.bridge, banner);

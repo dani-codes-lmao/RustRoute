@@ -20,39 +20,89 @@ fn http_client() -> &'static Client {
 }
 
 #[derive(Deserialize)]
-struct OsrmResponse {
-    routes: Vec<OsrmRoute>,
+struct ValhallaResponse {
+    trip: ValhallaTrip,
 }
 
 #[derive(Deserialize)]
-struct OsrmRoute {
-    geometry: OsrmGeometry,
-    legs: Vec<OsrmLeg>,
+struct ValhallaTrip {
+    legs: Vec<ValhallaLeg>,
 }
 
 #[derive(Deserialize)]
-struct OsrmGeometry {
-    coordinates: Vec<[f64; 2]>,
+struct ValhallaLeg {
+    shape: String,
+    maneuvers: Vec<ValhallaManeuver>,
 }
 
 #[derive(Deserialize)]
-struct OsrmLeg {
-    steps: Vec<OsrmStep>,
-}
-
-#[derive(Deserialize)]
-struct OsrmStep {
-    maneuver: OsrmManeuver,
-    #[serde(default)]
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct OsrmManeuver {
+struct ValhallaManeuver {
     #[serde(rename = "type")]
-    maneuver_type: String,
-    modifier: Option<String>,
-    location: [f64; 2],
+    maneuver_type: u8,
+    begin_shape_index: usize,
+    #[serde(default)]
+    street_names: Vec<String>,
+}
+
+fn decode_polyline6(encoded: &str) -> Vec<[f64; 2]> {
+    let mut coords = Vec::new();
+    let bytes = encoded.as_bytes();
+    let mut index = 0;
+    let mut lat: i64 = 0;
+    let mut lon: i64 = 0;
+
+    while index < bytes.len() {
+        let mut result: i64 = 0;
+        let mut shift = 0;
+        loop {
+            if index >= bytes.len() {
+                return coords;
+            }
+            let b = (bytes[index] as i64) - 63;
+            index += 1;
+            result |= (b & 0x1f) << shift;
+            shift += 5;
+            if b < 0x20 {
+                break;
+            }
+        }
+        lat += if (result & 1) != 0 { !(result >> 1) } else { result >> 1 };
+
+        let mut result: i64 = 0;
+        let mut shift = 0;
+        loop {
+            if index >= bytes.len() {
+                return coords;
+            }
+            let b = (bytes[index] as i64) - 63;
+            index += 1;
+            result |= (b & 0x1f) << shift;
+            shift += 5;
+            if b < 0x20 {
+                break;
+            }
+        }
+        lon += if (result & 1) != 0 { !(result >> 1) } else { result >> 1 };
+
+        // Return [lon, lat] for GeoJSON
+        coords.push([(lon as f64) / 1e6, (lat as f64) / 1e6]);
+    }
+    coords
+}
+
+fn map_valhalla_maneuver(v_type: u8) -> (&'static str, &'static str) {
+    match v_type {
+        4 | 5 | 6 => ("arrive", ""),
+        7 | 8 | 18 | 19 | 20 => ("turn", "slight right"),
+        9 | 10 | 21 => ("turn", "right"),
+        11 => ("turn", "sharp right"),
+        12 | 13 => ("turn", "uturn"),
+        14 => ("turn", "sharp left"),
+        15 | 16 | 22 => ("turn", "left"),
+        17 | 23 | 24 => ("turn", "slight left"),
+        26 | 27 => ("roundabout", ""),
+        _ => ("continue", "straight"),
+    }
 }
 
 pub fn compute_trip(
@@ -64,36 +114,35 @@ pub fn compute_trip(
     travel_mode: &str,
     avoid_tolls: bool,
 ) -> Result<(ActiveTrip, String), String> {
-    let response = if travel_mode == "bike" || travel_mode == "foot" {
-        let costing = if travel_mode == "bike" { "bicycle" } else { "pedestrian" };
-        let body = format!(
-            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"{}","format":"osrm"}}"#,
-            start_lat, start_lon, end_lat, end_lon, costing
-        );
-        let url = format!("https://{}{}", "valhalla1.openstreetmap.de", "/route");
-        http_client()
-            .post(&url)
-            .header("Content-Type", "application/json")
-            .body(body)
-            .send()
-            .map_err(|e| format!("Network error: {}", e))?
-    } else {
-        let exclude = if avoid_tolls { "&exclude=motorway" } else { "" };
-        let url = format!(
-            "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true&continue_straight=false{}",
-            "router.project-osrm.org",
-            "/route/v1/driving/",
-            start_lon,
-            start_lat,
-            end_lon,
-            end_lat,
-            exclude
-        );
-        http_client()
-            .get(&url)
-            .send()
-            .map_err(|e| format!("Network error: {}", e))?
+    let body = match travel_mode {
+        "bike" => format!(
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"bicycle"}}"#,
+            start_lat, start_lon, end_lat, end_lon
+        ),
+        "foot" => format!(
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"pedestrian"}}"#,
+            start_lat, start_lon, end_lat, end_lon
+        ),
+        _ => {
+            let (use_tolls, use_highways) = if avoid_tolls {
+                ("0.0", "0.2")
+            } else {
+                ("1.0", "1.0")
+            };
+            format!(
+                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":{},"use_tolls":{}}}}}}}"#,
+                start_lat, start_lon, end_lat, end_lon, use_highways, use_tolls
+            )
+        }
     };
+
+    let url = format!("https://{}{}", "valhalla1.openstreetmap.de", "/route");
+    let response = http_client()
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .body(body)
+        .send()
+        .map_err(|e| format!("Network error: {}", e))?;
 
     if !response.status().is_success() {
         let status = response.status();
@@ -101,19 +150,25 @@ pub fn compute_trip(
         return Err(format!("HTTP {}: {}", status, err_body));
     }
 
-    let resp: OsrmResponse = response
+    let resp: ValhallaResponse = response
         .json()
         .map_err(|e| format!("JSON parse error: {}", e))?;
 
-    let route = resp
-        .routes
+    let leg = resp
+        .trip
+        .legs
         .first()
-        .ok_or_else(|| "No road route found".to_string())?;
+        .ok_or_else(|| "No route leg found".to_string())?;
 
-    let mut coords_str = String::with_capacity(route.geometry.coordinates.len() * 24);
-    let mut line_coords = Vec::with_capacity(route.geometry.coordinates.len());
+    let decoded = decode_polyline6(&leg.shape);
+    if decoded.is_empty() {
+        return Err("Empty route shape".to_string());
+    }
 
-    for (i, c) in route.geometry.coordinates.iter().enumerate() {
+    let mut coords_str = String::with_capacity(decoded.len() * 24);
+    let mut line_coords = Vec::with_capacity(decoded.len());
+
+    for (i, c) in decoded.iter().enumerate() {
         if i > 0 {
             coords_str.push(',');
         }
@@ -129,28 +184,24 @@ pub fn compute_trip(
     let resolved_lang = resolve_lang(lang_code, start_lat, start_lon).to_string();
 
     let mut steps = Vec::new();
-    for leg in &route.legs {
-        for step in &leg.steps {
-            if step.maneuver.maneuver_type == "depart" {
-                continue;
-            }
-            let mod_str = step.maneuver.modifier.as_deref().unwrap_or("");
-            let lat = step.maneuver.location[1];
-            let lon = step.maneuver.location[0];
-
-            let instruction = translate_maneuver(
-                &step.maneuver.maneuver_type,
-                mod_str,
-                &step.name,
-                &resolved_lang,
-            );
-
-            steps.push(TurnStep {
-                instruction,
-                target: Point::new(lon, lat),
-                last_announced_bucket: u32::MAX,
-            });
+    for m in &leg.maneuvers {
+        // Skip initial depart maneuver (1, 2, 3)
+        if m.maneuver_type <= 3 {
+            continue;
         }
+        let Some(pt) = decoded.get(m.begin_shape_index) else {
+            continue;
+        };
+        let (m_type, modifier) = map_valhalla_maneuver(m.maneuver_type);
+        let street = m.street_names.first().map(|s| s.as_str()).unwrap_or("");
+
+        let instruction = translate_maneuver(m_type, modifier, street, &resolved_lang);
+
+        steps.push(TurnStep {
+            instruction,
+            target: Point::new(pt[0], pt[1]),
+            last_announced_bucket: u32::MAX,
+        });
     }
 
     let trip = ActiveTrip {

@@ -93,13 +93,7 @@ pub fn detect_lang_from_coords(lat: f64, lon: f64) -> Option<&'static str> {
         })
         .map(|&(_, _, _, _, lang)| lang)
 }
-
 pub fn format_street_with_language(street: &str, lang_code: &str, lat: f64, lon: f64) -> String {
-    let escaped = street
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-
     let resolved_lang: Option<&str> = if lang_code == "auto" {
         detect_lang_from_coords(lat, lon)
     } else if lang_code.starts_with("en") {
@@ -109,7 +103,7 @@ pub fn format_street_with_language(street: &str, lang_code: &str, lat: f64, lon:
     };
 
     match resolved_lang {
-        Some(lang) => format!(r#"<lang xml:lang="{}">{}</lang>"#, lang, escaped),
-        None => escaped,
+        Some(lang) => format!("||{}||{}", lang, street),
+        None => street.to_string(),
     }
 }

@@ -1,6 +1,5 @@
 use std::sync::{Arc, Mutex};
 
-use crate::algorithm::project_forward;
 use crate::gps_tracker::GpsTracker;
 use crate::laungagechange::LanguageOption;
 use crate::map_controller::MapController;
@@ -67,25 +66,28 @@ impl NavigationEngine {
         self.settings.get_language()
     }
 
+    pub fn on_travel_mode_selected(&self, mode: String) {
+        self.settings.set_travel_mode(mode);
+    }
+
+    pub fn get_travel_mode(&self) -> String {
+        self.settings.get_travel_mode()
+    }
+
     pub fn on_map_tapped(&self, dest_lat: f64, dest_lon: f64) {
         self.speaker.reset();
         self.map.set_banner(&*self.bridge, "Calculating route...".to_string());
         self.speaker.speak(&*self.bridge, "Calculating route.");
 
-        let (raw_lat, raw_lon, bearing, has_fix) = {
+        let (raw_lat, raw_lon, bearing) = {
             let g = self.gps.lock().unwrap();
-            (g.lat, g.lon, g.bearing, g.has_fix)
-        };
-
-        let (start_lat, start_lon) = if has_fix && bearing > 0.0 {
-            project_forward(raw_lat, raw_lon, bearing, 12.0)
-        } else {
-            (raw_lat, raw_lon)
+            (g.lat, g.lon, g.bearing)
         };
 
         let lang_code = self.settings.get_language();
+        let travel_mode = self.settings.get_travel_mode();
 
-        match compute_trip(start_lat, start_lon, dest_lat, dest_lon, &lang_code) {
+        match compute_trip(raw_lat, raw_lon, dest_lat, dest_lon, &lang_code, &travel_mode) {
             Ok((new_trip, geojson)) => {
                 let (initial_banner, initial_voice) = new_trip.initial_step_texts(raw_lat, raw_lon);
 
@@ -130,7 +132,8 @@ impl NavigationEngine {
         match outcome {
             TickOutcome::NeedsReroute { dest_lat, dest_lon } => {
                 let lang_code = self.settings.get_language();
-                if let Ok((new_trip, new_geojson)) = compute_trip(active_lat, active_lon, dest_lat, dest_lon, &lang_code) {
+                let travel_mode = self.settings.get_travel_mode();
+                if let Ok((new_trip, new_geojson)) = compute_trip(active_lat, active_lon, dest_lat, dest_lon, &lang_code, &travel_mode) {
                     let (banner, _) = new_trip.initial_step_texts(active_lat, active_lon);
                     *self.trip.lock().unwrap() = Some(new_trip);
                     self.map.draw_route(&*self.bridge, new_geojson);

@@ -55,10 +55,6 @@ struct OsrmManeuver {
     location: [f64; 2],
 }
 
-fn is_in_budapest_core(lat: f64, lon: f64) -> bool {
-    (47.465..=47.535).contains(&lat) && (19.025..=19.115).contains(&lon)
-}
-
 pub fn compute_trip(
     start_lat: f64,
     start_lon: f64,
@@ -68,50 +64,41 @@ pub fn compute_trip(
     travel_mode: &str,
     avoid_tolls: bool,
 ) -> Result<(ActiveTrip, String), String> {
-    let valhalla_host = "valhalla1.openstreetmap.de";
-    let valhalla_path = "/route";
-    let valhalla_url = format!("https://{}{}", valhalla_host, valhalla_path);
-
-    let body = match travel_mode {
-        "bike" => format!(
-            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"bicycle","format":"osrm"}}"#,
-            start_lat, start_lon, end_lat, end_lon
-        ),
-        "foot" => format!(
-            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"pedestrian","format":"osrm"}}"#,
-            start_lat, start_lon, end_lat, end_lon
-        ),
-        _ => {
-            let exclude_bp = if !is_in_budapest_core(start_lat, start_lon)
-                && !is_in_budapest_core(end_lat, end_lon)
-            {
-                r#","exclude_polygons":[[[19.025,47.465],[19.115,47.465],[19.115,47.535],[19.025,47.535],[19.025,47.465]]]"#
-            } else {
-                ""
-            };
-
-            let (use_tolls, use_highways) = if avoid_tolls {
-                ("0.0", "0.2")
-            } else {
-                ("1.0", "1.0")
-            };
-
-            format!(
-                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":{},"use_tolls":{}}}}}{},"format":"osrm"}}"#,
-                start_lat, start_lon, end_lat, end_lon, use_highways, use_tolls, exclude_bp
-            )
-        }
+    let response = if travel_mode == "bike" || travel_mode == "foot" {
+        let costing = if travel_mode == "bike" { "bicycle" } else { "pedestrian" };
+        let body = format!(
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"{}","format":"osrm"}}"#,
+            start_lat, start_lon, end_lat, end_lon, costing
+        );
+        let url = format!("https://{}{}", "valhalla1.openstreetmap.de", "/route");
+        http_client()
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .map_err(|e| format!("Network error: {}", e))?
+    } else {
+        let exclude = if avoid_tolls { "&exclude=motorway" } else { "" };
+        let url = format!(
+            "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true{}",
+            "router.project-osrm.org",
+            "/route/v1/driving/",
+            start_lon,
+            start_lat,
+            end_lon,
+            end_lat,
+            exclude
+        );
+        http_client()
+            .get(&url)
+            .send()
+            .map_err(|e| format!("Network error: {}", e))?
     };
 
-    let response = http_client()
-        .post(&valhalla_url)
-        .header("Content-Type", "application/json")
-        .body(body)
-        .send()
-        .map_err(|e| format!("Network error: {}", e))?;
-
     if !response.status().is_success() {
-        return Err(format!("Server HTTP {}", response.status()));
+        let status = response.status();
+        let err_body = response.text().unwrap_or_default();
+        return Err(format!("HTTP {}: {}", status, err_body));
     }
 
     let resp: OsrmResponse = response

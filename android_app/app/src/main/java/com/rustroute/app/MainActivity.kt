@@ -157,8 +157,38 @@ class MainActivity : AppCompatActivity(), PlatformBridge {
     }
 
     override fun speak(text: String) {
-        runOnUiThread { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rustroute_tts") }
+        runOnUiThread {
+            val segments = text.split("||")
+            var isFirst = true
+            var i = 0
+            while (i < segments.size) {
+                val part = segments[i]
+                if (part.isNotEmpty()) {
+                    val mode = if (isFirst) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                    isFirst = false
+                    tts.language = Locale.US
+                    tts.speak(part, mode, null, "rr_en_$i")
+                }
+                if (i + 2 < segments.size) {
+                    val langTag = segments[i + 1]
+                    val localStreet = segments[i + 2]
+                    val mode = if (isFirst) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                    isFirst = false
+
+                    val targetLocale = Locale.forLanguageTag(langTag)
+                    if (tts.isLanguageAvailable(targetLocale) >= TextToSpeech.LANG_AVAILABLE) {
+                        tts.language = targetLocale
+                    } else {
+                        tts.language = Locale.US
+                    }
+                    tts.speak(localStreet, mode, null, "rr_local_$i")
+                    tts.language = Locale.US
+                }
+                i += 3
+            }
+        }
     }
+
 
     override fun setBanner(text: String) {
         runOnUiThread { banner.text = text }

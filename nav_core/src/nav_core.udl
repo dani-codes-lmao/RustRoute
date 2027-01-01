@@ -24,4 +24,6 @@ interface NavigationEngine {
     sequence<LanguageOption> get_available_languages();
     void on_language_selected(string code);
     string get_selected_language();
+    void on_travel_mode_selected(string mode);
+    string get_travel_mode();
 };

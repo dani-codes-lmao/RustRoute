@@ -5,6 +5,7 @@ pub struct SettingsState {
     is_open: Mutex<bool>,
     selected_lang: Mutex<String>,
     travel_mode: Mutex<String>,
+    avoid_tolls: Mutex<bool>,
 }
 
 impl SettingsState {
@@ -13,6 +14,7 @@ impl SettingsState {
             is_open: Mutex::new(false),
             selected_lang: Mutex::new("auto".to_string()),
             travel_mode: Mutex::new("driving".to_string()),
+            avoid_tolls: Mutex::new(false),
         }
     }
 
@@ -45,5 +47,13 @@ impl SettingsState {
 
     pub fn get_travel_mode(&self) -> String {
         self.travel_mode.lock().unwrap().clone()
+    }
+
+    pub fn set_avoid_tolls(&self, avoid: bool) {
+        *self.avoid_tolls.lock().unwrap() = avoid;
+    }
+
+    pub fn get_avoid_tolls(&self) -> bool {
+        *self.avoid_tolls.lock().unwrap()
     }
 }

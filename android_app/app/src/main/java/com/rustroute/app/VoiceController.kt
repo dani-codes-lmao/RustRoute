@@ -1,100 +1,107 @@
 package com.rustroute.app
 
+import android.app.Activity
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import java.util.ArrayDeque
-import java.util.Locale
+import android.graphics.Color
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
+import uniffi.nav_core.NavigationEngine
 
-class VoiceController(context: Context) {
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val speechQueue = ArrayDeque<Pair<Boolean, String>>()
-    private var currentLocalTag: String = ""
-
-    private lateinit var enTts: TextToSpeech
-    private lateinit var localTts: TextToSpeech
+class SettingsController(
+    private val activity: Activity,
+    private val rust: NavigationEngine,
+    private val voiceController: VoiceController
+) {
+    private val prefs = activity.getSharedPreferences("rustroute_prefs", Context.MODE_PRIVATE)
 
     init {
-        val progressListener = object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onError(utteranceId: String?) {
-                mainHandler.post { playNextChunk() }
-            }
-            override fun onDone(utteranceId: String?) {
-                mainHandler.post { playNextChunk() }
-            }
+        val settingsPanel = activity.findViewById<LinearLayout>(R.id.settingsPanel)
+        val settingsButton = activity.findViewById<Button>(R.id.settingsButton)
+        val languageSpinner = activity.findViewById<Spinner>(R.id.languageSpinner)
+        val travelModeSpinner = activity.findViewById<Spinner>(R.id.travelModeSpinner)
+
+        settingsButton.setOnClickListener {
+            val isOpen = rust.onSettingsClicked()
+            settingsPanel.visibility = if (isOpen) View.VISIBLE else View.GONE
         }
 
-        enTts = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                enTts.language = Locale.US
-                enTts.setPitch(0.8f)
-                enTts.setSpeechRate(1.15f)
-                enTts.setOnUtteranceProgressListener(progressListener)
+        // 1. Language Dropdown + Persistence
+        val languages = rust.getAvailableLanguages()
+        val langLabels = languages.map { it.label }
+        languageSpinner.adapter = createDarkAdapter(langLabels)
+
+        val savedLang = prefs.getString("selected_lang", rust.getSelectedLanguage()) ?: "auto"
+        rust.onLanguageSelected(savedLang)
+        voiceController.preloadLanguage(savedLang)
+
+        val initialLangIdx = languages.indexOfFirst { it.code == savedLang }.coerceAtLeast(0)
+        languageSpinner.setSelection(initialLangIdx, false)
+
+        languageSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = languages[position]
+                rust.onLanguageSelected(chosen.code)
+                voiceController.preloadLanguage(chosen.code)
+                prefs.edit().putString("selected_lang", chosen.code).apply()
             }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        localTts = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                preloadLanguage("hu-HU")
-                localTts.setPitch(0.8f)
-                localTts.setSpeechRate(1.15f)
-                localTts.setOnUtteranceProgressListener(progressListener)
+        // 2. Travel Mode Dropdown (Car / Bike / Foot) + Persistence
+        val travelModes = listOf(
+            "driving" to "Car (Driving)",
+            "bike" to "Bike (Cycling)",
+            "foot" to "Foot (Walking)"
+        )
+        travelModeSpinner.adapter = createDarkAdapter(travelModes.map { it.second })
+
+        val savedMode = prefs.getString("travel_mode", rust.getTravelMode()) ?: "driving"
+        rust.onTravelModeSelected(savedMode)
+
+        val initialModeIdx = travelModes.indexOfFirst { it.first == savedMode }.coerceAtLeast(0)
+        travelModeSpinner.setSelection(initialModeIdx, false)
+
+        travelModeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosenMode = travelModes[position].first
+                rust.onTravelModeSelected(chosenMode)
+                prefs.edit().putString("travel_mode", chosenMode).apply()
             }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
     }
 
-    fun preloadLanguage(langCode: String) {
-        if (langCode == "auto" || langCode.startsWith("en") || currentLocalTag == langCode) return
-        val loc = Locale.forLanguageTag(langCode)
-        if (localTts.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) {
-            localTts.language = loc
-            currentLocalTag = langCode
-        }
-    }
-
-    fun speak(text: String) {
-        mainHandler.post {
-            enTts.stop()
-            localTts.stop()
-            speechQueue.clear()
-
-            val segments = text.split("||")
-            var i = 0
-            while (i < segments.size) {
-                val enPart = segments[i].trim()
-                if (enPart.isNotEmpty()) {
-                    speechQueue.addLast(Pair(false, enPart))
-                }
-                if (i + 2 < segments.size) {
-                    val langTag = segments[i + 1]
-                    val localStreet = segments[i + 2].trim()
-                    preloadLanguage(langTag)
-                    if (localStreet.isNotEmpty()) {
-                        speechQueue.addLast(Pair(true, localStreet))
-                    }
-                }
-                i += 3
+    private fun createDarkAdapter(items: List<String>): ArrayAdapter<String> {
+        val adapter = object : ArrayAdapter<String>(
+            activity,
+            android.R.layout.simple_spinner_item,
+            items
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as TextView
+                view.setTextColor(Color.WHITE)
+                view.textSize = 16f
+                return view
             }
 
-            playNextChunk()
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getDropDownView(position, convertView, parent) as TextView
+                view.setTextColor(Color.WHITE)
+                view.setBackgroundColor(Color.parseColor("#222222"))
+                view.setPadding(32, 24, 32, 24)
+                view.textSize = 16f
+                return view
+            }
         }
-    }
-
-    private fun playNextChunk() {
-        val next = speechQueue.pollFirst() ?: return
-        val (isLocal, phrase) = next
-        if (isLocal && currentLocalTag.isNotEmpty()) {
-            localTts.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "rr_local")
-        } else {
-            enTts.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "rr_en")
-        }
-    }
-
-    fun shutdown() {
-        enTts.shutdown()
-        localTts.shutdown()
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        return adapter
     }
 }

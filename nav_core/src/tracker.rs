@@ -1,9 +1,9 @@
 use geo::{HaversineDistance, LineString, Point};
 use crate::algorithm::{format_stepped_distance, should_speak_milestone, snap_to_route_progress};
+use crate::laungagechange::format_phrase;
 
 pub struct TurnStep {
-    pub banner_instruction: String,
-    pub voice_instruction: String,
+    pub instruction: String,
     pub target: Point<f64>,
     pub last_announced_bucket: u32,
 }
@@ -15,6 +15,7 @@ pub struct ActiveTrip {
     pub steps: Vec<TurnStep>,
     pub current_step: usize,
     pub off_route_ticks: u8,
+    pub resolved_lang: String,
 }
 
 pub enum TickOutcome {
@@ -35,8 +36,8 @@ impl ActiveTrip {
         let dist = Point::new(start_lon, start_lat).haversine_distance(&first.target);
         let (label, _) = format_stepped_distance(dist);
         (
-            format!("{} • {}", label, first.banner_instruction),
-            format!("Route ready. In {}, {}", label, first.voice_instruction),
+            format!("{} • {}", label, first.instruction),
+            format_phrase("ready", &label, &first.instruction, "", "", &self.resolved_lang),
         )
     }
 
@@ -63,23 +64,25 @@ impl ActiveTrip {
 
         let idx = self.current_step;
         let dist_m = snapped_pt.haversine_distance(&self.steps[idx].target);
-        let banner_inst = self.steps[idx].banner_instruction.clone();
-        let voice_inst = self.steps[idx].voice_instruction.clone();
+        let inst = self.steps[idx].instruction.clone();
 
         if dist_m < 15.0 {
             self.current_step += 1;
             if self.current_step >= self.steps.len() {
                 return TickOutcome::Arrived;
             }
-            let next_banner = self.steps[self.current_step].banner_instruction.clone();
-            let next_voice = self.steps[self.current_step].voice_instruction.clone();
+            let next_inst = self.steps[self.current_step].instruction.clone();
             let next_dist = snapped_pt.haversine_distance(&self.steps[self.current_step].target);
             let (next_label, _) = format_stepped_distance(next_dist);
             return TickOutcome::Continue {
-                banner_text: format!("{} • {}", next_label, next_banner),
-                voice_text: Some(format!(
-                    "Now, {}. Then in {}, {}",
-                    voice_inst, next_label, next_voice
+                banner_text: format!("{} • {}", next_label, next_inst),
+                voice_text: Some(format_phrase(
+                    "now_then",
+                    "",
+                    &inst,
+                    &next_label,
+                    &next_inst,
+                    &self.resolved_lang,
                 )),
             };
         }
@@ -89,11 +92,11 @@ impl ActiveTrip {
 
         if bucket < self.steps[idx].last_announced_bucket && should_speak_milestone(bucket) {
             self.steps[idx].last_announced_bucket = bucket;
-            voice = Some(format!("In {}, {}", label, voice_inst));
+            voice = Some(format_phrase("in", &label, &inst, "", "", &self.resolved_lang));
         }
 
         TickOutcome::Continue {
-            banner_text: format!("{} • {}", label, banner_inst),
+            banner_text: format!("{} • {}", label, inst),
             voice_text: voice,
         }
     }

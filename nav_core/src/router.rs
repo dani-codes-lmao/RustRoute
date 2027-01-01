@@ -66,6 +66,7 @@ pub fn compute_trip(
     end_lon: f64,
     lang_code: &str,
     travel_mode: &str,
+    avoid_tolls: bool,
 ) -> Result<(ActiveTrip, String), String> {
     let valhalla_host = "valhalla1.openstreetmap.de";
     let valhalla_path = "/route";
@@ -81,8 +82,6 @@ pub fn compute_trip(
             start_lat, start_lon, end_lat, end_lon
         ),
         _ => {
-            // Strongly prefer motorways/highways (use_highways: 1.0) and avoid cutting
-            // through inner Budapest traffic when just passing through via M0
             let exclude_bp = if !is_in_budapest_core(start_lat, start_lon)
                 && !is_in_budapest_core(end_lat, end_lon)
             {
@@ -91,9 +90,15 @@ pub fn compute_trip(
                 ""
             };
 
+            let (use_tolls, use_highways) = if avoid_tolls {
+                ("0.0", "0.2")
+            } else {
+                ("1.0", "1.0")
+            };
+
             format!(
-                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":1.0,"use_tolls":1.0}}}}{},"format":"osrm","shape_format":"geojson"}}"#,
-                start_lat, start_lon, end_lat, end_lon, exclude_bp
+                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":{},"use_tolls":{}}}}}{},"format":"osrm","shape_format":"geojson"}}"#,
+                start_lat, start_lon, end_lat, end_lon, use_highways, use_tolls, exclude_bp
             )
         }
     };

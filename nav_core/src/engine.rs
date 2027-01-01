@@ -57,9 +57,20 @@ impl NavigationEngine {
         self.settings.get_languages()
     }
 
+    fn recalculate_active_trip(&self) {
+        let dest = {
+            let t = self.trip.lock().unwrap();
+            t.as_ref().map(|active| (active.dest_lat, active.dest_lon))
+        };
+        if let Some((dest_lat, dest_lon)) = dest {
+            self.on_map_tapped(dest_lat, dest_lon);
+        }
+    }
+
     pub fn on_language_selected(&self, code: String) {
         self.settings.set_language(code);
         self.speaker.reset();
+        self.recalculate_active_trip();
     }
 
     pub fn get_selected_language(&self) -> String {
@@ -68,10 +79,20 @@ impl NavigationEngine {
 
     pub fn on_travel_mode_selected(&self, mode: String) {
         self.settings.set_travel_mode(mode);
+        self.recalculate_active_trip();
     }
 
     pub fn get_travel_mode(&self) -> String {
         self.settings.get_travel_mode()
+    }
+
+    pub fn on_avoid_tolls_changed(&self, avoid: bool) {
+        self.settings.set_avoid_tolls(avoid);
+        self.recalculate_active_trip();
+    }
+
+    pub fn get_avoid_tolls(&self) -> bool {
+        self.settings.get_avoid_tolls()
     }
 
     pub fn on_map_tapped(&self, dest_lat: f64, dest_lon: f64) {
@@ -86,8 +107,9 @@ impl NavigationEngine {
 
         let lang_code = self.settings.get_language();
         let travel_mode = self.settings.get_travel_mode();
+        let avoid_tolls = self.settings.get_avoid_tolls();
 
-        match compute_trip(raw_lat, raw_lon, dest_lat, dest_lon, &lang_code, &travel_mode) {
+        match compute_trip(raw_lat, raw_lon, dest_lat, dest_lon, &lang_code, &travel_mode, avoid_tolls) {
             Ok((new_trip, geojson)) => {
                 let (initial_banner, initial_voice) = new_trip.initial_step_texts(raw_lat, raw_lon);
 
@@ -133,7 +155,8 @@ impl NavigationEngine {
             TickOutcome::NeedsReroute { dest_lat, dest_lon } => {
                 let lang_code = self.settings.get_language();
                 let travel_mode = self.settings.get_travel_mode();
-                if let Ok((new_trip, new_geojson)) = compute_trip(active_lat, active_lon, dest_lat, dest_lon, &lang_code, &travel_mode) {
+                let avoid_tolls = self.settings.get_avoid_tolls();
+                if let Ok((new_trip, new_geojson)) = compute_trip(active_lat, active_lon, dest_lat, dest_lon, &lang_code, &travel_mode, avoid_tolls) {
                     let (banner, _) = new_trip.initial_step_texts(active_lat, active_lon);
                     *self.trip.lock().unwrap() = Some(new_trip);
                     self.map.draw_route(&*self.bridge, new_geojson);

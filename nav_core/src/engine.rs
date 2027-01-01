@@ -49,6 +49,13 @@ impl NavigationEngine {
         self.map.snap_driving_3d(&*self.bridge, lat, lon, bearing);
     }
 
+    pub fn on_cancel_route(&self) {
+        *self.trip.lock().unwrap() = None;
+        self.speaker.reset();
+        self.map.clear_route(&*self.bridge);
+        self.map.set_banner(&*self.bridge, "Tap anywhere on the map to route there!".to_string());
+    }
+
     pub fn on_settings_clicked(&self) -> bool {
         self.settings.toggle_open()
     }

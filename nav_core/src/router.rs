@@ -84,7 +84,6 @@ fn decode_polyline6(encoded: &str) -> Vec<[f64; 2]> {
         }
         lon += if (result & 1) != 0 { !(result >> 1) } else { result >> 1 };
 
-        // Return [lon, lat] for GeoJSON
         coords.push([(lon as f64) / 1e6, (lat as f64) / 1e6]);
     }
     coords
@@ -116,7 +115,7 @@ pub fn compute_trip(
 ) -> Result<(ActiveTrip, String), String> {
     let body = match travel_mode {
         "bike" => format!(
-            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"bicycle"}}"#,
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"pedestrian","costing_options":{{"pedestrian":{{"walking_speed":16.0,"max_hiking_difficulty":2}}}}}}"#,
             start_lat, start_lon, end_lat, end_lon
         ),
         "foot" => format!(
@@ -125,12 +124,12 @@ pub fn compute_trip(
         ),
         _ => {
             let (use_tolls, use_highways) = if avoid_tolls {
-                ("0.0", "0.2")
+                ("0.0", "0.1")
             } else {
-                ("1.0", "1.0")
+                ("1.0", "0.8")
             };
             format!(
-                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":{},"use_tolls":{}}}}}}}"#,
+                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":{},"use_tolls":{},"maneuver_penalty":5}}}}}}"#,
                 start_lat, start_lon, end_lat, end_lon, use_highways, use_tolls
             )
         }
@@ -185,7 +184,6 @@ pub fn compute_trip(
 
     let mut steps = Vec::new();
     for m in &leg.maneuvers {
-        // Skip initial depart maneuver (1, 2, 3)
         if m.maneuver_type <= 3 {
             continue;
         }

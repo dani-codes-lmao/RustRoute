@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://android.com">
-    <background android:drawable="@android:color/black" />
-    <foreground>
-        <inset
-            android:drawable="@drawable/app_icon"
-            android:inset="18%" />
-    </foreground>
-</adaptive-icon>

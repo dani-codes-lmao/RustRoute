@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use crate::laungagechange::format_street_with_language;
+use crate::laungagechange::{resolve_lang, translate_maneuver};
 use crate::tracker::{ActiveTrip, TurnStep};
 
 fn http_client() -> &'static Client {
@@ -62,15 +62,14 @@ pub fn compute_trip(
     lang_code: &str,
     travel_mode: &str,
 ) -> Result<(ActiveTrip, String), String> {
-    let host = "router.project-osrm.org";
-    let profile = match travel_mode {
-        "bike" => "bike",
-        "foot" => "foot",
-        _ => "driving",
+    let (host, path) = match travel_mode {
+        "bike" => ("routing.openstreetmap.de", "/routed-bike/route/v1/driving/"),
+        "foot" => ("routing.openstreetmap.de", "/routed-foot/route/v1/driving/"),
+        _ => ("router.project-osrm.org", "/route/v1/driving/"),
     };
-    let path = format!("/route/v1/{}/", profile);
+
     let url = format!(
-        "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true&radiuses=50;120",
+        "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true",
         host, path, start_lon, start_lat, end_lon, end_lat
     );
 
@@ -108,33 +107,27 @@ pub fn compute_trip(
         coords_str
     );
 
+    let resolved_lang = resolve_lang(lang_code, start_lat, start_lon).to_string();
+
     let mut steps = Vec::new();
     for leg in &route.legs {
         for step in &leg.steps {
             if step.maneuver.maneuver_type == "depart" {
                 continue;
             }
-            let mod_str = step.maneuver.modifier.clone().unwrap_or_default();
+            let mod_str = step.maneuver.modifier.as_deref().unwrap_or("");
             let lat = step.maneuver.location[1];
             let lon = step.maneuver.location[0];
 
-            let (banner_street, voice_street) = if step.name.is_empty() {
-                ("the road".to_string(), "the road".to_string())
-            } else {
-                (
-                    step.name.clone(),
-                    format_street_with_language(&step.name, lang_code, lat, lon),
-                )
-            };
-
-            let banner_instruction = format!("{} {} onto {}", step.maneuver.maneuver_type, mod_str, banner_street)
-                .replace("  ", " ");
-            let voice_instruction = format!("{} {} onto {}", step.maneuver.maneuver_type, mod_str, voice_street)
-                .replace("  ", " ");
+            let instruction = translate_maneuver(
+                &step.maneuver.maneuver_type,
+                mod_str,
+                &step.name,
+                &resolved_lang,
+            );
 
             steps.push(TurnStep {
-                banner_instruction,
-                voice_instruction,
+                instruction,
                 target: Point::new(lon, lat),
                 last_announced_bucket: u32::MAX,
             });
@@ -148,6 +141,7 @@ pub fn compute_trip(
         steps,
         current_step: 0,
         off_route_ticks: 0,
+        resolved_lang,
     };
 
     Ok((trip, geojson))

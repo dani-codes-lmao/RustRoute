@@ -36,7 +36,7 @@ impl ActiveTrip {
         let (label, _) = format_stepped_distance(dist);
         (
             format!("{} • {}", label, first.banner_instruction),
-            format!("<speak>Route ready. In {}, {}</speak>", label, first.voice_instruction),
+            format!("Route ready. In {}, {}", label, first.voice_instruction),
         )
     }
 
@@ -78,7 +78,7 @@ impl ActiveTrip {
             return TickOutcome::Continue {
                 banner_text: format!("{} • {}", next_label, next_banner),
                 voice_text: Some(format!(
-                    "<speak>Now, {}. Then in {}, {}</speak>",
+                    "Now, {}. Then in {}, {}",
                     voice_inst, next_label, next_voice
                 )),
             };
@@ -89,7 +89,7 @@ impl ActiveTrip {
 
         if bucket < self.steps[idx].last_announced_bucket && should_speak_milestone(bucket) {
             self.steps[idx].last_announced_bucket = bucket;
-            voice = Some(format!("<speak>In {}, {}</speak>", label, voice_inst));
+            voice = Some(format!("In {}, {}", label, voice_inst));
         }
 
         TickOutcome::Continue {

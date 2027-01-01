@@ -17,6 +17,7 @@ callback interface PlatformBridge {
 interface NavigationEngine {
     void on_map_ready();
     void on_recenter_clicked();
+    void on_cancel_route();
     void on_map_tapped(double lat, double lon);
     void on_camera_dragged();
     void on_gps_hardware_tick(double lat, double lon, double bearing, boolean has_bearing);

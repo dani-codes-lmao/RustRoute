@@ -11,7 +11,7 @@ fn http_client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         Client::builder()
-            .user_agent("RustRouteAndroid/1.0 (https://github.com)")
+            .user_agent("RustRouteAndroid/1.0")
             .timeout(Duration::from_secs(12))
             .pool_max_idle_per_host(2)
             .build()
@@ -55,6 +55,10 @@ struct OsrmManeuver {
     location: [f64; 2],
 }
 
+fn is_in_budapest_core(lat: f64, lon: f64) -> bool {
+    (47.465..=47.535).contains(&lat) && (19.025..=19.115).contains(&lon)
+}
+
 pub fn compute_trip(
     start_lat: f64,
     start_lon: f64,
@@ -63,28 +67,43 @@ pub fn compute_trip(
     lang_code: &str,
     travel_mode: &str,
 ) -> Result<(ActiveTrip, String), String> {
-    let response = if travel_mode == "bike" || travel_mode == "foot" {
-        let costing = if travel_mode == "bike" { "bicycle" } else { "pedestrian" };
-        let body = format!(
-            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"{}","format":"osrm","shape_format":"geojson"}}"#,
-            start_lat, start_lon, end_lat, end_lon, costing
-        );
-        http_client()
-            .post("https://openstreetmap.de")
-            .header("Content-Type", "application/json")
-            .body(body)
-            .send()
-            .map_err(|e| format!("Network error: {}", e))?
-    } else {
-        let url = format!(
-            "https://project-osrm.org{},{};{},{}?overview=full&geometries=geojson&steps=true",
-            start_lon, start_lat, end_lon, end_lat
-        );
-        http_client()
-            .get(&url)
-            .send()
-            .map_err(|e| format!("Network error: {}", e))?
+    let valhalla_host = "valhalla1.openstreetmap.de";
+    let valhalla_path = "/route";
+    let valhalla_url = format!("https://{}{}", valhalla_host, valhalla_path);
+
+    let body = match travel_mode {
+        "bike" => format!(
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"bicycle","format":"osrm","shape_format":"geojson"}}"#,
+            start_lat, start_lon, end_lat, end_lon
+        ),
+        "foot" => format!(
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"pedestrian","format":"osrm","shape_format":"geojson"}}"#,
+            start_lat, start_lon, end_lat, end_lon
+        ),
+        _ => {
+            // Strongly prefer motorways/highways (use_highways: 1.0) and avoid cutting
+            // through inner Budapest traffic when just passing through via M0
+            let exclude_bp = if !is_in_budapest_core(start_lat, start_lon)
+                && !is_in_budapest_core(end_lat, end_lon)
+            {
+                r#","exclude_polygons":[[[19.025,47.465],[19.115,47.465],[19.115,47.535],[19.025,47.535],[19.025,47.465]]]"#
+            } else {
+                ""
+            };
+
+            format!(
+                r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"auto","costing_options":{{"auto":{{"use_highways":1.0,"use_tolls":1.0}}}}{},"format":"osrm","shape_format":"geojson"}}"#,
+                start_lat, start_lon, end_lat, end_lon, exclude_bp
+            )
+        }
     };
+
+    let response = http_client()
+        .post(&valhalla_url)
+        .header("Content-Type", "application/json")
+        .body(body)
+        .send()
+        .map_err(|e| format!("Network error: {}", e))?;
 
     if !response.status().is_success() {
         return Err(format!("Server HTTP {}", response.status()));

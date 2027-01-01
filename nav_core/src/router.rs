@@ -4,6 +4,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::laungagechange::format_street_with_language;
 use crate::tracker::{ActiveTrip, TurnStep};
 
 fn http_client() -> &'static Client {
@@ -108,12 +109,15 @@ pub fn compute_trip(
                 continue;
             }
             let mod_str = step.maneuver.modifier.clone().unwrap_or_default();
+            let lat = step.maneuver.location[1];
+            let lon = step.maneuver.location[0];
+
             let (banner_street, voice_street) = if step.name.is_empty() {
                 ("the road".to_string(), "the road".to_string())
             } else {
                 (
                     step.name.clone(),
-                    crate::laungagechange::format_street_with_language(&step.name, lang_code),
+                    format_street_with_language(&step.name, lang_code, lat, lon),
                 )
             };
 
@@ -125,7 +129,7 @@ pub fn compute_trip(
             steps.push(TurnStep {
                 banner_instruction,
                 voice_instruction,
-                target: Point::new(step.maneuver.location[0], step.maneuver.location[1]),
+                target: Point::new(lon, lat),
                 last_announced_bucket: u32::MAX,
             });
         }

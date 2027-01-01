@@ -54,6 +54,6 @@ impl SettingsState {
     }
 
     pub fn get_avoid_tolls(&self) -> bool {
-        self.avoid_tolls.lock().unwrap()
+        *self.avoid_tolls.lock().unwrap()
     }
 }

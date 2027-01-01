@@ -80,7 +80,7 @@ pub fn compute_trip(
     } else {
         let exclude = if avoid_tolls { "&exclude=motorway" } else { "" };
         let url = format!(
-            "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true{}",
+            "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true&continue_straight=false{}",
             "router.project-osrm.org",
             "/route/v1/driving/",
             start_lon,

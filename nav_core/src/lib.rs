@@ -1,6 +1,8 @@
 mod algorithm;
 mod engine;
 mod gps_tracker;
+mod lang_detect;
+mod lang_phrases;
 mod map_controller;
 mod router;
 mod tracker;

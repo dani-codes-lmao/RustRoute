@@ -11,8 +11,8 @@ fn http_client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         Client::builder()
-            .user_agent("RustRouteAndroid/1.0")
-            .timeout(Duration::from_secs(10))
+            .user_agent("RustRouteAndroid/1.0 (https://github.com)")
+            .timeout(Duration::from_secs(12))
             .pool_max_idle_per_host(2)
             .build()
             .expect("HTTP client init failed")
@@ -43,6 +43,7 @@ struct OsrmLeg {
 #[derive(Deserialize)]
 struct OsrmStep {
     maneuver: OsrmManeuver,
+    #[serde(default)]
     name: String,
 }
 
@@ -62,21 +63,28 @@ pub fn compute_trip(
     lang_code: &str,
     travel_mode: &str,
 ) -> Result<(ActiveTrip, String), String> {
-    let (host, path) = match travel_mode {
-        "bike" => ("routing.openstreetmap.de", "/routed-bike/route/v1/driving/"),
-        "foot" => ("routing.openstreetmap.de", "/routed-foot/route/v1/driving/"),
-        _ => ("router.project-osrm.org", "/route/v1/driving/"),
+    let response = if travel_mode == "bike" || travel_mode == "foot" {
+        let costing = if travel_mode == "bike" { "bicycle" } else { "pedestrian" };
+        let body = format!(
+            r#"{{"locations":[{{"lat":{},"lon":{}}},{{"lat":{},"lon":{}}}],"costing":"{}","format":"osrm","shape_format":"geojson"}}"#,
+            start_lat, start_lon, end_lat, end_lon, costing
+        );
+        http_client()
+            .post("https://openstreetmap.de")
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .map_err(|e| format!("Network error: {}", e))?
+    } else {
+        let url = format!(
+            "https://project-osrm.org{},{};{},{}?overview=full&geometries=geojson&steps=true",
+            start_lon, start_lat, end_lon, end_lat
+        );
+        http_client()
+            .get(&url)
+            .send()
+            .map_err(|e| format!("Network error: {}", e))?
     };
-
-    let url = format!(
-        "https://{}{}{},{};{},{}?overview=full&geometries=geojson&steps=true",
-        host, path, start_lon, start_lat, end_lon, end_lat
-    );
-
-    let response = http_client()
-        .get(&url)
-        .send()
-        .map_err(|e| format!("Network error: {}", e))?;
 
     if !response.status().is_success() {
         return Err(format!("Server HTTP {}", response.status()));
